@@ -21,7 +21,7 @@ export const QURAN_MODES = ['reading', 'memorization', 'revision'] as const;
 
 /**
  * One Quran reading. Pages are required. Surahs and ayahs are optional, given as complete start and
- * end pairs. The ayah bound of each surah is checked by triggers in 5.4.
+ * end pairs. The ayah bound of each surah is checked by the quran_readings_valid_ayahs_* triggers.
  */
 export const quranReadings = sqliteTable(
   'quran_readings',

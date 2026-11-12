@@ -180,7 +180,10 @@ export const goalVersions = sqliteTable(
   ]
 );
 
-/** Reminders of a goal. Disabled by archiving, re-enabled only by the user (triggers in 5.4). */
+/**
+ * Reminders of a goal. Disabled by archiving, re-enabled only by the user: triggers of
+ * drizzle/0001_integrity_triggers.sql.
+ */
 export const goalReminders = sqliteTable(
   'goal_reminders',
   {

@@ -1,6 +1,9 @@
 /**
- * Test database: an in-memory sql.js database migrated with the Drizzle migrator, from the same
- * `drizzle/` folder as the app. Foreign keys are enabled after the migration, as the 5.5 runner will.
+ * Test databases, in memory with sql.js, from the same `drizzle/` folder as the app:
+ * - `migratedDatabase`: every migration, applied by the Drizzle migrator. This is the app's schema.
+ * - `initialSchemaDatabase`: `0000_init.sql` alone, without the triggers of 0001. It checks the
+ *   CHECK, foreign keys and indexes of the initial migration independently of the triggers.
+ * Foreign keys are enabled after the migration, as the 5.5 runner will.
  *
  * Jest runs from the project root, so the migrations folder is resolved from there.
  */
@@ -25,6 +28,35 @@ export function migratedDatabase(SQL: SqlJsStatic): { raw: Database; db: NourDb 
   migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
   raw.exec('PRAGMA foreign_keys = ON');
   return { raw, db };
+}
+
+/** Node file reading, without depending on Node type definitions, which the project does not install. */
+const nodeFs = jest.requireActual<{ readFileSync(file: string, encoding: 'utf8'): string }>('fs');
+
+/** Text of a file of the migrations folder. */
+export const migrationFile = (file: string) => nodeFs.readFileSync(`${MIGRATIONS_FOLDER}/${file}`, 'utf8');
+
+/** Statements of a migration file, split as the Drizzle migrators split them. */
+export const migrationStatements = (file: string) => migrationFile(file).split('--> statement-breakpoint');
+
+/** The schema of `0000_init.sql` alone: no trigger, no later migration, no migrations journal. */
+export function initialSchemaDatabase(SQL: SqlJsStatic): { raw: Database; db: NourDb } {
+  const raw = new SQL.Database();
+  for (const statement of migrationStatements('0000_init.sql')) raw.run(statement);
+  raw.exec('PRAGMA foreign_keys = ON');
+  return { raw, db: drizzle(raw, { schema }) };
+}
+
+/**
+ * Pins SQLite's `date('now', 'localtime')` on `day`, independently of the real date. sql.js reads
+ * the clock through `Date.now`, pinned here at 12:00 UTC. Fails if the machine's time zone moves
+ * that instant to another local day. Undo with `jest.restoreAllMocks()`.
+ */
+export function pinToday(raw: Database, day: string) {
+  const [year, month, date] = day.split('-').map(Number);
+  jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(year, month - 1, date, 12, 0));
+  const seen = scalar(raw, `SELECT date('now', 'localtime')`);
+  if (seen !== day) throw new Error(`SQLite sees ${String(seen)} instead of the pinned day ${day}`);
 }
 
 export const scalar = (raw: Database, sql: string, params: SqlValue[] = []): SqlValue => {
