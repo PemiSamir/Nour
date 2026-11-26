@@ -37,8 +37,9 @@ export type MigrationErrorCategory = (typeof MIGRATION_ERROR_CATEGORIES)[number]
 export type MigrationRef = { readonly tag: string; readonly idx: number };
 
 /**
- * A position in a block, both from 1, counted in the canonical text of the migration (BOM removed,
- * line endings normalized to `\n`).
+ * A global position in the canonical text of the whole migration (BOM removed, line endings
+ * normalized to `\n`), not in its block. Line and column both from 1; the column counts UTF-16 code
+ * units, and a tab counts as one.
  */
 export type SourcePosition = { readonly line: number; readonly column: number };
 
@@ -49,7 +50,7 @@ export type LexerErrorDetails = {
   /** Index of the block in the migration, from 0, as split on `--> statement-breakpoint`. */
   readonly block: number;
   readonly position: SourcePosition;
-  /** Start of the block, about 120 characters of canonical text. */
+  /** Exact text of the block around the error, at most 120 UTF-16 code units, centered on it when possible. */
   readonly excerpt: string;
   /** The precise reason of the rejection. */
   readonly reason: string;
