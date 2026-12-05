@@ -12,7 +12,7 @@ import {
 const M0001 = { tag: '0001_integrity_triggers', idx: 1 };
 
 describe('categories', () => {
-  it('are exactly the six validated categories', () => {
+  it('are exactly the seven validated categories', () => {
     expect(MIGRATION_ERROR_CATEGORIES).toEqual([
       'lexer-invalid',
       'lexer-unsupported',
@@ -20,6 +20,7 @@ describe('categories', () => {
       'journal-inconsistent',
       'foreign-key-violation',
       'foreign-keys-state-uncertain',
+      'bundle-preparation-failed',
     ]);
   });
 });
@@ -78,6 +79,23 @@ describe('MigrationError', () => {
       '[foreign-keys-state-uncertain]: foreign_keys read 0'
     );
   });
+
+  it('describes a bundle preparation failure, with or without migration, and keeps the port error as cause', () => {
+    const structural = new MigrationError({ category: 'bundle-preparation-failed', reason: 'the journal has no migration' });
+    expect(structural.category).toBe('bundle-preparation-failed');
+    expect(structural.message).toBe('[bundle-preparation-failed]: the journal has no migration');
+    expect('cause' in structural).toBe(false);
+
+    const original = new Error('digest unavailable');
+    const port = new MigrationError({
+      category: 'bundle-preparation-failed',
+      migration: M0001,
+      reason: 'the SHA-256 port failed',
+      cause: original,
+    });
+    expect(port.message).toBe('[bundle-preparation-failed] 0001_integrity_triggers (#1): the SHA-256 port failed');
+    expect(port.cause).toBe(original);
+  });
 });
 
 describe('required fields, checked by tsc', () => {
@@ -88,6 +106,10 @@ describe('required fields, checked by tsc', () => {
     const sqlite: MigrationErrorDetails = { category: 'sqlite-runtime-error', reason: '' };
     // @ts-expect-error an unknown category
     const unknown: MigrationErrorDetails = { category: 'quarantined', reason: '' };
-    expect([lexer, sqlite, unknown]).toHaveLength(3);
+    // @ts-expect-error a bundle preparation failure without reason
+    const bundle: MigrationErrorDetails = { category: 'bundle-preparation-failed' };
+    // @ts-expect-error a bundle preparation failure has no block: it is not about a block
+    const block: MigrationErrorDetails = { category: 'bundle-preparation-failed', block: 0, reason: '' };
+    expect([lexer, sqlite, unknown, bundle, block]).toHaveLength(5);
   });
 });

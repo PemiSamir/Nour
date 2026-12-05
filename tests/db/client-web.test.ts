@@ -62,7 +62,7 @@ describe('the web client', () => {
   });
 
   it('the migration contracts import no driver', () => {
-    for (const file of ['migrations/contracts.ts', 'migrations/errors.ts', 'migrations/lexer.ts']) {
+    for (const file of ['migrations/contracts.ts', 'migrations/errors.ts', 'migrations/lexer.ts', 'migrations/bundle.ts']) {
       expect(imports(file).filter((i) => /expo-sqlite|sql\.js|drizzle-orm/.test(i.specifier))).toEqual([]);
     }
   });

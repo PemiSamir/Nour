@@ -12,6 +12,7 @@
  * | `journal-inconsistent`         | Phase 1: the journal is not a strict prefix of the bundle     | rolled back  |
  * | `foreign-key-violation`        | Phase 1: `PRAGMA foreign_key_check` returned rows             | rolled back  |
  * | `foreign-keys-state-uncertain` | Phase 1: the transaction or `foreign_keys` state is unknown   | uncertain    |
+ * | `bundle-preparation-failed`    | Phase 0: the bundle is malformed, or the SHA-256 port failed  | none         |
  *
  * The lexer is not a validator of the SQLite grammar: a statement it accepts can still be refused by
  * SQLite, which is then a `sqlite-runtime-error`.
@@ -21,7 +22,7 @@
  * primary error: the outcome keeps them in separate lists.
  */
 
-/** The six categories, in the order of the table above. */
+/** The seven categories, in the order of the table above. */
 export const MIGRATION_ERROR_CATEGORIES = [
   'lexer-invalid',
   'lexer-unsupported',
@@ -29,6 +30,7 @@ export const MIGRATION_ERROR_CATEGORIES = [
   'journal-inconsistent',
   'foreign-key-violation',
   'foreign-keys-state-uncertain',
+  'bundle-preparation-failed',
 ] as const;
 
 export type MigrationErrorCategory = (typeof MIGRATION_ERROR_CATEGORIES)[number];
@@ -111,12 +113,29 @@ export type ForeignKeysStateUncertainDetails = {
   readonly cause?: unknown;
 };
 
+/**
+ * The bundle `drizzle/migrations.js` could not be prepared in phase 0: its structure breaks a rule
+ * of the journal (shape, `idx`, `m<idx>` keys, `when`, `tag`, `breakpoints`, SQL strings), or the
+ * SHA-256 port rejected or returned something other than 64 hexadecimal characters. No SQL has been
+ * executed, and the outcome is `failed`, never `quarantined`.
+ *
+ * `migration` is the journal entry concerned, when its `tag` and `idx` are themselves valid. `cause`
+ * is the error rejected by the SHA-256 port, kept by identity, and absent otherwise.
+ */
+export type BundlePreparationFailedDetails = {
+  readonly category: 'bundle-preparation-failed';
+  readonly migration?: MigrationRef;
+  readonly reason: string;
+  readonly cause?: unknown;
+};
+
 export type MigrationErrorDetails =
   | LexerErrorDetails
   | SqliteRuntimeErrorDetails
   | JournalInconsistentDetails
   | ForeignKeyViolationDetails
-  | ForeignKeysStateUncertainDetails;
+  | ForeignKeysStateUncertainDetails
+  | BundlePreparationFailedDetails;
 
 function describe(details: MigrationErrorDetails): string {
   const where: string[] = [];
