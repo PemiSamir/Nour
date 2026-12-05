@@ -1,6 +1,6 @@
 /**
  * NOUR database schema: 14 tables, 12 business tables and 2 reference tables.
- * Triggers are added in 5.4, reference rows in a dedicated step after 5.4.
+ * Triggers live in drizzle/0001_integrity_triggers.sql, reference rows come in a dedicated step after 5.4.
  */
 export { appSettings } from './settings';
 export { currencies, quranSurahs } from './reference';

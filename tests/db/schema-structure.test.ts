@@ -1,6 +1,7 @@
 /**
  * Structure of the database produced by the migrations in `drizzle/`, compared with the validated
- * model: 14 tables, their columns, types, defaults, keys and indexes, no trigger and no reference data.
+ * model: 14 tables, their columns, types, defaults, keys and indexes, no reference data. The
+ * complete schema adds only the 20 triggers of 0001 (tests/db/triggers.test.ts).
  */
 import { is } from 'drizzle-orm';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
@@ -9,7 +10,8 @@ import type { Database, SqlJsStatic } from 'sql.js';
 import * as schema from '@/db/schema';
 import { GOAL_PERIODS } from '@/lib/calendar';
 
-import { count, loadEngine, migratedDatabase, rows, scalar } from './support/database';
+import { count, initialSchemaDatabase, loadEngine, migratedDatabase, migrationFile, rows, scalar } from './support/database';
+import { TRIGGERS } from './support/triggers';
 
 let SQL: SqlJsStatic;
 let raw: Database;
@@ -151,10 +153,23 @@ describe('tables', () => {
     expect(declared).toEqual(Object.keys(COLUMNS).sort());
   });
 
-  it('the only other table is the Drizzle migrations journal, with one applied migration', () => {
+  it('the only other table is the Drizzle migrations journal, with one row per migration', () => {
     const all = rows(raw, `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).map((r) => r.name);
     expect(all.filter((name) => !Object.keys(COLUMNS).includes(String(name)))).toEqual(['__drizzle_migrations']);
-    expect(count(raw, '__drizzle_migrations')).toBe(1);
+    const journal = JSON.parse(migrationFile('meta/_journal.json')) as { entries: unknown[] };
+    expect(journal.entries).toHaveLength(2);
+    expect(count(raw, '__drizzle_migrations')).toBe(journal.entries.length);
+  });
+
+  it('later migrations change no table and no index of 0000_init: 0001 only adds triggers', () => {
+    const objects = (database: Database) =>
+      rows(database, `SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name <> '__drizzle_migrations' ORDER BY name`);
+    const initial = initialSchemaDatabase(SQL).raw;
+    try {
+      expect(objects(raw)).toEqual(objects(initial));
+    } finally {
+      initial.close();
+    }
   });
 
   it.each(Object.entries(COLUMNS))('%s has the expected columns and NOT NULL flags', (table, spec) => {
@@ -289,8 +304,20 @@ describe('keys and indexes', () => {
 });
 
 describe('what 0000_init does not contain', () => {
-  it('creates no trigger and no view: triggers come in 5.4', () => {
-    expect(scalar(raw, `SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')`)).toBe(0);
+  it('creates no trigger and no view: the triggers come with 0001', () => {
+    const initial = initialSchemaDatabase(SQL).raw;
+    try {
+      expect(scalar(initial, `SELECT count(*) FROM sqlite_master WHERE type IN ('trigger', 'view')`)).toBe(0);
+    } finally {
+      initial.close();
+    }
+  });
+
+  it('the complete schema has exactly the 20 triggers of 0001 and no view', () => {
+    expect(rows(raw, `SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name`).map((r) => r.name)).toEqual(
+      TRIGGERS.map((t) => t.name).sort()
+    );
+    expect(scalar(raw, `SELECT count(*) FROM sqlite_master WHERE type = 'view'`)).toBe(0);
   });
 
   it('inserts no reference data: currencies and surahs come in a dedicated step after 5.4', () => {

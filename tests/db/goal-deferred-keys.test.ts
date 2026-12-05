@@ -14,10 +14,12 @@ import {
   T0,
   count,
   inTransaction,
+  initialSchemaDatabase,
   insertRow,
   isAutocommit,
   loadEngine,
   migratedDatabase,
+  pinToday,
   rows,
   scalar,
   sqliteMessage,
@@ -37,7 +39,10 @@ beforeEach(() => {
   ({ raw, db } = migratedDatabase(SQL));
 });
 
-afterEach(() => raw.close());
+afterEach(() => {
+  raw.close();
+  jest.restoreAllMocks();
+});
 
 const G1 = uuid(1);
 const V1 = uuid(11);
@@ -82,10 +87,10 @@ const snapshot = () => ({
   versions: rows(raw, 'SELECT * FROM goal_versions ORDER BY id'),
 });
 
-function expectCommitFailure(body: (tx: Tx) => void) {
+function expectCommitFailure(body: (tx: Tx) => void, database: NourDb = db) {
   let caught: unknown;
   try {
-    db.transaction(body);
+    database.transaction(body);
   } catch (error) {
     caught = error;
   }
@@ -187,12 +192,6 @@ describe('3 and 4. an inconsistent state is refused at COMMIT and fully rolled b
       },
     ],
     [
-      'archiving the goal while its version stays open',
-      (tx: Tx) => {
-        tx.update(goals).set({ status: 'archived', archivedAt: T0, currentVersionId: null }).where(eq(goals.id, G1)).run();
-      },
-    ],
-    [
       'pointing the goal to a version without inserting it',
       (tx: Tx) => {
         closeVersion(tx, V1, '2026-11-08');
@@ -205,6 +204,44 @@ describe('3 and 4. an inconsistent state is refused at COMMIT and fully rolled b
     // 4. Full rollback: both tables are byte for byte as before, and nothing is half-written.
     expect(snapshot()).toEqual(before);
     expect(rows(raw, 'PRAGMA foreign_key_check')).toEqual([]);
+  });
+
+  describe('archiving the goal while its version stays open', () => {
+    const archiveKeepingOpenVersion = (tx: Tx) => {
+      tx.update(goals).set({ status: 'archived', archivedAt: T0, currentVersionId: null }).where(eq(goals.id, G1)).run();
+    };
+
+    it('initial schema: the deferred key alone refuses it at COMMIT', () => {
+      // Independent of the triggers: the deferred key of 0000_init guarantees the invariant by itself.
+      const initial = initialSchemaDatabase(SQL);
+      try {
+        initial.db.transaction((tx) => createGoal(tx, G1, V1));
+        const before = rows(initial.raw, 'SELECT * FROM goals');
+        expectCommitFailure(archiveKeepingOpenVersion, initial.db);
+        expect(rows(initial.raw, 'SELECT * FROM goals')).toEqual(before);
+      } finally {
+        initial.raw.close();
+      }
+    });
+
+    it('complete schema: goals_archive_requires_closed_versions refuses it at the statement', () => {
+      const before = snapshot();
+      let caught: unknown;
+      try {
+        db.transaction(archiveKeepingOpenVersion);
+      } catch (error) {
+        caught = error;
+      }
+      // Refused by the UPDATE statement itself, never at COMMIT. A query-builder statement surfaces the
+      // SQLite error as is, unlike COMMIT: read it through sqliteMessage in both cases.
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).not.toContain('commit');
+      expect(sqliteMessage(caught)).toBe(
+        'goals_archive_requires_closed_versions: close or remove the open version before archiving'
+      );
+      expect(snapshot()).toEqual(before);
+      expect(isAutocommit(raw)).toBe(true);
+    });
   });
 });
 
@@ -257,6 +294,8 @@ describe('the operations of the model commit through Drizzle', () => {
   });
 
   it('cancelling a scheduled version: delete it and point to its replacement', () => {
+    // V2 starts on Monday 9 November: it has not started on Sunday 8, so it can still be deleted.
+    pinToday(raw, '2026-11-08');
     db.transaction((tx) => {
       closeVersion(tx, V1, '2026-11-08');
       tx.update(goals).set({ currentVersionId: V2 }).where(eq(goals.id, G1)).run();

@@ -10,7 +10,10 @@ import { check, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 import { col, integerChecks } from './columns';
 
-/** ISO 4217 currencies and their number of decimals. `minor_unit` is frozen once used (5.4). */
+/**
+ * ISO 4217 currencies and their number of decimals. `minor_unit` is frozen once used, by the trigger
+ * currencies_minor_unit_frozen.
+ */
 export const currencies = sqliteTable(
   'currencies',
   {
@@ -24,7 +27,11 @@ export const currencies = sqliteTable(
   ]
 );
 
-/** Number of ayahs of each surah, used to validate reading ranges (5.4). */
+/**
+ * Number of ayahs of each surah, used to validate reading ranges. While a reading covers the surah,
+ * as start, intermediate or end surah, its row is frozen by the quran_surahs_* triggers: no delete,
+ * no renumbering, no change of ayah_count. Never write it with INSERT OR REPLACE (src/db/README.md).
+ */
 export const quranSurahs = sqliteTable(
   'quran_surahs',
   {
