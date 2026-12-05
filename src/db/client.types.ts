@@ -112,6 +112,13 @@ export type NourDatabaseFailure = NourDatabaseFailed | NourDatabaseQuarantined;
 
 export type NourDatabaseUnsupported = { readonly status: 'unsupported-platform' };
 
+/**
+ * Number of explicit `retryNourDatabase()` allowed per session after `failed` (session rule 3): one
+ * manual retry, never automatic. The native client passes it to the session, and the app shows its
+ * retry button only while a retry remains.
+ */
+export const NOUR_DATABASE_MAX_RETRIES = 1;
+
 export type NourDatabaseOpenResult = NourDatabaseReady | NourDatabaseFailure | NourDatabaseUnsupported;
 
 /**

@@ -1,6 +1,7 @@
 import { Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
+import { DatabaseGate } from '@/components/database-gate';
 import { navigationTheme } from '@/theme';
 
 /**
@@ -16,17 +17,28 @@ export default function RootLayout() {
     <ThemeProvider value={navigationTheme}>
       {/* The app is dark only, so the status bar text is always light. */}
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="settings"
-          options={{
-            headerShown: true,
-            title: 'Paramètres',
-            headerBackButtonDisplayMode: 'minimal',
-          }}
-        />
-      </Stack>
+      {/* Screens render only once the database is ready (or on the web, which has none). */}
+      <DatabaseGate>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="settings"
+            options={{
+              headerShown: true,
+              title: 'Paramètres',
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
+            name="dev-sqlite"
+            options={{
+              headerShown: true,
+              title: 'Autotest SQLite',
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+        </Stack>
+      </DatabaseGate>
     </ThemeProvider>
   );
 }

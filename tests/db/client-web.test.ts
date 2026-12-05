@@ -61,6 +61,16 @@ describe('the web client', () => {
     expect(contract.map((i) => i.specifier).filter((s) => s.includes('expo-sqlite'))).toEqual([]);
   });
 
+  it('the startup gate, the self-test and its route import the web-resolvable client, never a driver', () => {
+    const importsOf = (path: string) =>
+      [...nodeFs.readFileSync(path, 'utf8').matchAll(/^\s*import\s+(?:type\s+)?[^'"]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+    const files = ['src/components/database-gate.tsx', 'src/db/dev-autotest.ts', 'src/app/dev-sqlite.tsx', 'src/app/_layout.tsx'];
+    for (const file of files) {
+      expect(importsOf(file).filter((s) => /expo-sqlite|expo-crypto|sql\.js|client\.native/.test(s))).toEqual([]);
+    }
+    expect(importsOf('src/components/database-gate.tsx')).toContain('@/db/client');
+  });
+
   it('the migration contracts import no driver', () => {
     for (const file of ['migrations/contracts.ts', 'migrations/errors.ts', 'migrations/lexer.ts', 'migrations/bundle.ts', 'migrations/runner.ts']) {
       expect(imports(file).filter((i) => /expo-sqlite|sql\.js|drizzle-orm/.test(i.specifier))).toEqual([]);
