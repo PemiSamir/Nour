@@ -23,7 +23,16 @@ The schema has exactly 14 tables: 12 business tables and 2 reference tables.
 | Business | `app_settings`, `dhikrs`, `dhikr_sessions`, `nights`, `night_prayer_sessions`, `night_prayer_units`, `quran_readings`, `fasts`, `sadaqas`, `goals`, `goal_versions`, `goal_reminders` |
 | Reference | `currencies`, `quran_surahs` |
 
-The migrator adds its own journal table, `__drizzle_migrations`. It is not part of the model.
+The NOUR runner (`src/db/migrations/runner.ts`) keeps its own journal table, `__drizzle_migrations`.
+It is not part of the model:
+
+```sql
+CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id INTEGER PRIMARY KEY, hash TEXT NOT NULL, created_at NUMERIC)
+```
+
+Row k (from 0) records migration k of the bundle: `id = k + 1`, given explicitly, `hash` the SHA-256 of
+its canonical text (BOM removed, line endings turned into `\n`, UTF-8), `created_at` its journal
+`when`. The Drizzle Node migrator, kept as the test reference, writes its own journal of the same name.
 
 ## Conventions
 
@@ -222,6 +231,7 @@ Both were demonstrated with drizzle-kit's steps. `PRAGMA legacy_alter_table` is 
 For every new migration:
 
 1. Search the generated SQL for `__new_<table>`, for each table of the list above.
+   Remove the `PRAGMA foreign_keys=OFF` and `PRAGMA foreign_keys=ON` that drizzle-kit generates around a recreation: the runner controls `foreign_keys` itself, and its lexer refuses `PRAGMA`. It also refuses `INSERT`, `DROP` and `ALTER` (`lexer-unsupported`): their support, needed by a recreation, is a dedicated step.
 2. At the top of the migration, add one `DROP TRIGGER IF EXISTS` per trigger of the matching row, each in its own statement block.
 3. After the recreation, add the same triggers with `CREATE TRIGGER`, copied unchanged from their current definition, one per block.
 4. If `goals` or `goal_versions` is recreated, also apply the deferred key patch above.
@@ -254,9 +264,16 @@ previous one, and a journal entry. Each statement goes in its own block, separat
 - **Unique constraints.** drizzle-kit emits `unique()` as a separate `CREATE UNIQUE INDEX`, which is also a valid parent key for a foreign key.
 - **Constraint names.** The names of foreign keys appear only in the snapshot, not in the SQL. A violated foreign key reports only `FOREIGN KEY constraint failed`.
 - **Wrapped errors.** A failure at COMMIT, or of a `sql` statement, reaches the caller as a `DrizzleError`, "Failed to run the query …", with the SQLite message in `error.cause`. A query-builder statement refused by a trigger or a constraint throws the SQLite error itself. Repositories must read the message in both forms.
-- **Migrations are applied by timestamp.** The migrator skips any migration dated before the last one applied, without an error. `tests/db/migrations.test.ts` checks that the journal timestamps strictly increase.
-- **All pending migrations run in one transaction.** On a first install, `0000_init` and `0001_integrity_triggers` are applied together, or not at all.
+- **The journal must be a strict prefix of the bundle.** The NOUR runner reads `__drizzle_migrations` by `ORDER BY id`: row k must hold `id = k + 1`, the `when` and the SHA-256 of migration k. A gap, an extra row, an unexpected id, or a divergent timestamp or hash is `journal-inconsistent`, and quarantines the database. The Drizzle migrators, used only as test reference, instead skip silently any migration dated before the last one applied. `tests/db/migrations.test.ts` checks that the journal timestamps strictly increase.
+- **All pending migrations run in one `BEGIN IMMEDIATE` transaction**, the creation of the journal included. On a first install, `0000_init` and `0001_integrity_triggers` are applied together, or not at all: after a rollback, not even the journal remains.
 - **One statement per block.** The Expo driver prepares each block with `prepareSync`, which compiles the first statement only: any further statement of the block would be lost without an error. A `CREATE TRIGGER` with its inner `;` is one statement.
-- **`PRAGMA foreign_keys=OFF` in a generated migration has no effect.** Each migration runs inside a transaction, where SQLite ignores this pragma. The 5.5 runner disables foreign keys at connection level before migrating.
+- **`PRAGMA foreign_keys=OFF` in a generated migration has no effect.** Each migration runs inside a transaction, where SQLite ignores this pragma. The NOUR runner controls `foreign_keys` itself, on its single connection:
+  1. no transaction may be open before the run; one that is open is not the runner's, is left untouched, and quarantines the database;
+  2. `PRAGMA foreign_keys = OFF`, read back as 0: no migration SQL runs unless OFF is confirmed;
+  3. `BEGIN IMMEDIATE`, the journal, the pending migrations;
+  4. `PRAGMA foreign_key_check` before `COMMIT`: any row is a `foreign-key-violation`, and the transaction is rolled back;
+  5. after `COMMIT` or `ROLLBACK`, always, even when the failure happened before `BEGIN`: the runner's transaction is checked closed, then `PRAGMA foreign_keys = ON` is read back as 1.
+
+  The first error is kept as the primary error. Errors of `ROLLBACK` and of the restoration of `foreign_keys` are kept apart and never replace it. Any doubt about the transaction or `foreign_keys` quarantines the database.
 - **`drizzle/migrations.js` imports `.sql` files.** `babel-plugin-inline-import` (`babel.config.js`) replaces each import with the file content, and `metro.config.js` adds `sql` to the source extensions. Jest uses the same Babel configuration: `tests/db/migrations-import.test.ts` checks that the imported strings equal the files. The SQL is fixed at transform time and the plugin does not invalidate the transform cache: after editing a `.sql` file, restart Metro with `npx expo start --clear` (and Jest with `--no-cache` if needed).
 - **`INTEGER PRIMARY KEY`.** As in any SQLite table, inserting NULL into `quran_surahs.number` assigns the next row id. The reference data step must always give the number.
